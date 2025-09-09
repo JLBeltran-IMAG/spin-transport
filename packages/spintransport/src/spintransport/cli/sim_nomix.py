@@ -39,11 +39,6 @@ from spintransport.physics.hamiltonian import (
 from spintransport.analysis.transmission import transmission_reflection
 
 
-# =================
-# Unit helpers (au)
-# =================
-# Moved to st.py - use directly
-
 
 # =========================
 # CLI and simulation driver
