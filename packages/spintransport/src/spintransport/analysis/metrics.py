@@ -9,7 +9,6 @@
 Metrics layer: roll-ups, Landauer conductance, on/off ratios, and precession summaries.
 """
 
-
 from __future__ import annotations
 
 from dataclasses import dataclass

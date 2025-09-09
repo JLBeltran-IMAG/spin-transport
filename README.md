@@ -20,6 +20,17 @@ pip install --force-reinstall --no-deps packages/spintransport/dist/*.whl
 - `numpy`, `scipy`, `matplotlib`, `torch`
 - For MP4 export: **ffmpeg** in your PATH (`sudo apt install ffmpeg` on Ubuntu)
 
+### Developer install
+
+For development work, install the package in editable mode:
+
+```bash
+# Install in development mode
+pip install -e packages/spintransport/
+```
+
+This allows you to make changes to the code and see the effects immediately without reinstalling.
+
 ---
 
 ## Quick start (typical workflow)
@@ -232,12 +243,59 @@ spintransport-export-summary --dir <results_dir> \
 
 ```
 spintransport/
-├─ cli/                # simulation runner
-├─ io/                 # I/O helpers (read_sim, etc.)
-├─ physics/            # numerical kernels (st.py, operators)
-├─ analysis/           # TR curves, precession, metrics
-├─ viz/                # plotting & animation CLIs
-└─ reports/            # JSON and Markdown exporters
+├─ cli/                       # simulation runner
+│  ├─ sim.py                  # main simulation with full KL + Rashba
+│  └─ sim_nomix.py            # simplified simulation without HH-LH mixing
+├─ io/                        # I/O helpers (read_sim, etc.)
+├─ physics/                   # numerical kernels and physics
+│  ├─ st.py                   # core physics utilities and constants
+│  ├─ wavepackets.py          # initial wavepacket construction
+│  └─ hamiltonian/            # modular Hamiltonian components
+│     ├─ operators.py         # common operators for all Hamiltonians
+│     ├─ kohn_luttinger.py    # Kohn-Luttinger Hamiltonian
+│     └─ rashba.py            # Rashba spin-orbit coupling
+├─ analysis/                  # data analysis modules
+│  ├─ transmission.py         # transmission and reflection calculations
+│  ├─ tr_curves.py            # T/R curve analysis
+│  ├─ metrics.py              # performance metrics
+│  └─ precession.py           # spin precession analysis
+├─ viz/                       # plotting & animation CLIs
+└─ reports/                   # JSON and Markdown exporters
+```
+
+## Performance optimizations
+
+The code includes several optimizations to improve performance:
+
+1. **Sparse matrix operations**: Many operators in `physics/hamiltonian/operators.py` have sparse variants (like `KY_sparse`, `KY2_sparse`) that use `scipy.sparse` to efficiently handle large matrices with mostly zero elements.
+
+2. **Modular Hamiltonian structure**: The Hamiltonian components are modularized into separate files, allowing for easy customization and selective use (e.g., with or without HH-LH mixing using the `with_mixing` parameter).
+
+3. **Memory-efficient computation**: For large simulations, streaming data from disk using memory mapping is supported via the `--no-mmap` flag in visualization tools.
+
+4. **Type safety**: All functions are properly typed and ensure correct return types, especially for sparse matrix operations.
+
+For developers extending this package, all modular components can be imported individually as needed:
+
+```python
+# Import specific Hamiltonian components
+from spintransport.physics.hamiltonian.operators import KY, KY2, KY_sparse, KY2_sparse, barrier_mask, potential_matrix
+from spintransport.physics.hamiltonian.kohn_luttinger import kohn_luttinger_hamiltonian
+from spintransport.physics.hamiltonian.rashba import rashba_hamiltonian
+
+# Initial wavepacket construction
+from spintransport.physics.wavepackets import initial_wavepacket_bandmix
+
+# Transmission and reflection calculation
+from spintransport.analysis.transmission import transmission_reflection
+
+# Create a Hamiltonian with mixing disabled (simplified model)
+H_KL = kohn_luttinger_hamiltonian(ny, dy, gamma1, gamma2, gamma3, with_mixing=False)
+
+# Use sparse matrices for better performance with large grids
+from scipy import sparse
+# ... create matrices ...
+result = sparse.csr_matrix(result)  # Ensure correct sparse matrix type
 ```
 
 # Examples — CLI cookbook

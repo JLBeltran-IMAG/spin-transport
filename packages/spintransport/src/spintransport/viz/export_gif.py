@@ -31,6 +31,7 @@ from typing import Tuple
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.animation as animation
+import mplcyberpunk
 
 # from spintransport.io.simio import read_sim
 from spintransport.io.simio import read_sim

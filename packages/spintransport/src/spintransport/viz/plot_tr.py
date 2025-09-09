@@ -53,10 +53,8 @@ from spintransport.analysis.tr_curves import (
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Plot T(E)/R(E) per component (no totals).")
     p.add_argument("--dir", type=Path, required=True, help="Folder with exported results.")
-    p.add_argument("--mode", choices=["T", "R", "TR"], default="TR",
-                   help="T: Transmission only | R: Reflection only | TR: both overlaid.")
-    p.add_argument("--eindex-range", nargs=2, type=int, metavar=("I0", "I1"),
-                   help="Inclusive energy-index range to plot (e.g., 10 60).")
+    p.add_argument("--mode", choices=["T", "R", "TR"], default="TR", help="T: Transmission only | R: Reflection only | TR: both overlaid.")
+    p.add_argument("--eindex-range", nargs=2, type=int, metavar=("I0", "I1"), help="Inclusive energy-index range to plot (e.g., 10 60).")
     return p
 
 

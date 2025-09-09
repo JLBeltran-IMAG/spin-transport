@@ -24,10 +24,13 @@ import argparse
 from pathlib import Path
 from typing import Tuple
 
+from click import style
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.widgets import Slider
 from matplotlib.ticker import FuncFormatter, ScalarFormatter
+import mplcyberpunk
+
 
 
 from spintransport.io.simio import read_sim, SimData
@@ -59,13 +62,15 @@ def _compute_ylim_for_energy(psi_E: np.ndarray, layout: str) -> Tuple[float, flo
     return (0.0, 1.1 * peak)
 
 
-def _prepare_lines(ax,
-                   x_A: np.ndarray,
-                   psi: np.ndarray,
-                   ny: int,
-                   t0: int,
-                   E0: int,
-                   layout: str):
+def _prepare_lines(
+    ax,
+    x_A: np.ndarray,
+    psi: np.ndarray,
+    ny: int,
+    t0: int,
+    E0: int,
+    layout: str
+):
     """
     Create line objects for the initial time slice t0. Returns the list of lines and a closure updater.
     In 'split' layout, LH curves are plotted as the negative mirror of their positive magnitudes.

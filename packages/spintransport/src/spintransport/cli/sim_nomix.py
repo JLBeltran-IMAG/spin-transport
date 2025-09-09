@@ -8,7 +8,7 @@
 # Project: spintransport-suite
 # Authors: Jorge Luis Beltran Diaz and Leovildo Diago Cisneros
 """
-Run a time-domain simulation of |psi(y,t;E)|^2 using a **no-mixing** Kohn–Luttinger
+Run a time-domain simulation of |psi(y,t;E)|^2 using a **no-mixing** Kohn-Luttinger
 Hamiltonian (4×4 diagonal: HH and LH decoupled in KL), **plus effective Rashba**
 coupling (which can mix HH/LH where the Rashba mask is non-zero, e.g., in the barrier).
 
@@ -29,255 +29,20 @@ import json
 import numpy as np
 
 from spintransport.physics import st
+from spintransport.physics import wavepackets
+from spintransport.physics.hamiltonian import (
+    barrier_mask, 
+    potential_matrix,
+    kohn_luttinger_hamiltonian,
+    rashba_hamiltonian
+)
+from spintransport.analysis.transmission import transmission_reflection
 
 
 # =================
 # Unit helpers (au)
 # =================
-HBAR = st.HBAR_AU
-def eV(x): return st.eV(x)
-def A(x):  return st.angstrom(x)
-def fs(x): return st.femtosecond(x)
-
-def alpha_eVA_to_au(alpha_eVA: float) -> float:
-    """Convert α (or β ε_z) from eV·Å to Hartree·Bohr (au)."""
-    return alpha_eVA * st.EV_TO_AU * st.ANGSTROM_TO_BOHR
-
-
-# ===========================
-# Grid masks and potentials
-# ===========================
-def barrier_mask(ny: int, dy_au: float, barrier_thickness_A: float, center_index: int | None = None):
-    """
-    Build a 1D mask equal to 1 inside the barrier and 0 outside.
-
-    Returns
-    -------
-    mask : np.ndarray
-        Array of shape (ny,) with 0/1 values.
-    yL : int
-        Left index of the barrier (inclusive).
-    yR : int
-        Right index of the barrier (exclusive).
-    """
-    Lb = A(barrier_thickness_A)
-    half = int(0.5 * Lb / dy_au)
-    mid = ny // 2 if center_index is None else int(center_index)
-    mask = np.zeros(ny, dtype=float)
-    left = max(0, mid - half)
-    right = min(ny, mid + half)
-    mask[left:right] = 1.0
-    return mask, left, right
-
-
-def potential_matrix(ny: int, Vb_eV: float, mask1d: np.ndarray) -> np.ndarray:
-    """
-    Scalar barrier potential replicated on the 4-component basis (block diagonal).
-    """
-    V_diag = np.diag(eV(Vb_eV) * mask1d.astype(float))
-    H = np.zeros((4 * ny, 4 * ny), dtype=complex)
-    for b in range(4):
-        H[b * ny:(b + 1) * ny, b * ny:(b + 1) * ny] = V_diag
-    return H
-
-
-# =========================
-# Differential operators
-# =========================
-def KY(ny: int, dy_au: float) -> np.ndarray:
-    """
-    Hermitian k_y operator. Note: st.partial_derivative_operator(ny, dy, 1)
-    equals 2*k_y by construction; we multiply by 1/2.
-    """
-    return 0.5 * st.partial_derivative_operator(ny, dy_au, order=1)
-
-
-def KY2(ny: int, dy_au: float) -> np.ndarray:
-    """
-    k_y^2 operator (already positive by construction).
-    """
-    return st.partial_derivative_operator(ny, dy_au, order=2)
-
-
-def symmetrize(A: np.ndarray, D: np.ndarray) -> np.ndarray:
-    """
-    Hermitian symmetrization ½ (A D + D A), useful when coefficients depend on y.
-    """
-    return 0.5 * (A @ D + D @ A)
-
-
-# =========================
-# Hamiltonian components
-# =========================
-def kohn_luttinger_hamiltonian(
-    ny: int,
-    dy_au: float,
-    gamma1: float,
-    gamma2: float,
-    gamma3: float,
-    kz_expect: float = 1.0
-) -> np.ndarray:
-    """
-    Diagonal (no-mixing) 4x4 KL Hamiltonian in basis [HH↑, LH↑, LH↓, HH↓].
-    """
-    gamma_p = float(gamma1 + gamma2)
-    gamma_m = float(gamma1 - gamma2)
-    ky2 = KY2(ny, dy_au)
-
-    H = np.zeros((4 * ny, 4 * ny), dtype=complex)
-    H11 = (HBAR**2) * 0.5 * gamma_p * ky2
-    H22 = (HBAR**2) * 0.5 * gamma_m * ky2
-
-    H[0 * ny:1 * ny, 0 * ny:1 * ny] = H11
-    H[1 * ny:2 * ny, 1 * ny:2 * ny] = H22
-    H[2 * ny:3 * ny, 2 * ny:3 * ny] = H22
-    H[3 * ny:4 * ny, 3 * ny:4 * ny] = H11
-    return H
-
-
-def rashba_hamiltonian(ny: int, dy_au: float, beta_eff_eVA: float, mask1d: np.ndarray) -> np.ndarray:
-    """
-    Rashba-like effective Hamiltonian active only where `mask1d == 1`.
-
-    Implementation detail:
-    - Use a y-dependent coefficient β_eff (in au) via diagonal Beta,
-      and Hermitian symmetrization with k_y: K = 1/2 (Beta k_y + k_y Beta).
-    """
-    ky = KY(ny, dy_au)
-    Beta = np.diag(alpha_eVA_to_au(beta_eff_eVA) * mask1d.astype(float))  # Ha·Bohr
-    K = symmetrize(Beta, ky)
-
-    i = 1j
-    s3 = np.sqrt(3.0) / 2.0
-    H = np.zeros((4 * ny, 4 * ny), dtype=complex)
-
-    H[0 * ny:1 * ny, 1 * ny:2 * ny] = -i * s3 * K
-    H[1 * ny:2 * ny, 0 * ny:1 * ny] = +i * s3 * K
-
-    H[1 * ny:2 * ny, 2 * ny:3 * ny] = -i * K
-    H[2 * ny:3 * ny, 1 * ny:2 * ny] = +i * K
-
-    H[2 * ny:3 * ny, 3 * ny:4 * ny] = -i * s3 * K
-    H[3 * ny:4 * ny, 2 * ny:3 * ny] = +i * s3 * K
-    return H
-
-
-# =========================
-# Initial conditions
-# =========================
-def initial_wavepacket_bandmix(
-    ny: int,
-    y0: float,
-    sigma: float,
-    energies_au: np.ndarray,
-    m_eff_hh: np.ndarray | float,
-    m_eff_lh: np.ndarray | float,
-    lead_fraction: float = 0.2,
-) -> np.ndarray:
-    """
-    Build a 4-component spinor wave packet at t=0 with energy-resolved columns.
-
-    Components order: [hh↑, lh↑, lh↓, hh↓], each of length ny stacked vertically.
-    The injection wavenumbers are taken energy-by-energy and assumed y-independent.
-
-    Parameters
-    ----------
-    ny : int
-        Number of grid points per component.
-    y0 : float
-        Packet center (grid units, consistent with how you build `y = arange(ny)`).
-    sigma : float
-        Packet width (grid units).
-    energies_au : np.ndarray
-        Injection energies in atomic units, shape (nE,).
-    m_eff_hh, m_eff_lh : np.ndarray | float
-        Effective masses. If arrays (shape (ny,)), a scalar reference mass is built
-        by averaging over the left `lead_fraction` of the domain (lead injection).
-        If scalars, they are used directly.
-    lead_fraction : float
-        Fraction of the left domain used to average masses when arrays are provided.
-
-    Returns
-    -------
-    np.ndarray
-        ψ0 with shape (4*ny, nE), complex.
-    """
-    def _mass_ref(m):
-        if np.ndim(m) == 0:
-            return float(m)
-        # 1D profile → average over left lead
-        n_left = max(1, int(ny * lead_fraction))
-        return float(np.mean(np.asarray(m)[:n_left]))
-
-    m_hh_ref = _mass_ref(m_eff_hh)
-    m_lh_ref = _mass_ref(m_eff_lh)
-
-    # k(E) = sqrt(2 m* E)  → vectors of shape (nE,)
-    k_hh = np.sqrt(2.0 * m_hh_ref * energies_au)
-    k_lh = np.sqrt(2.0 * m_lh_ref * energies_au)
-
-    y = np.arange(ny)
-    hh_up = st.gaussian_packet(y, y0, sigma, k_hh, conj=False)  # (ny, nE)
-    lh_up = st.gaussian_packet(y, y0, sigma, k_lh, conj=False)  # (ny, nE)
-    lh_dn = st.gaussian_packet(y, y0, sigma, k_lh, conj=True)   # (ny, nE)
-    hh_dn = st.gaussian_packet(y, y0, sigma, k_hh, conj=True)   # (ny, nE)
-
-    # Gentle normalization for a localized packet, equally split across components
-    norm_total = 2.0 / (np.pi * sigma ** 2) ** 0.25
-    norm_spinor = 0.25
-
-    hh_up *= norm_total * norm_spinor
-    lh_up *= norm_total * norm_spinor
-    lh_dn *= norm_total * norm_spinor
-    hh_dn *= norm_total * norm_spinor
-
-    psi0 = np.zeros((4 * ny, energies_au.size), dtype=complex)
-    psi0[0 * ny:1 * ny, :] = hh_up
-    psi0[1 * ny:2 * ny, :] = lh_up
-    psi0[2 * ny:3 * ny, :] = lh_dn
-    psi0[3 * ny:4 * ny, :] = hh_dn
-    return psi0
-
-
-# =========================
-# Observables
-# =========================
-def transmission_reflection(psi: np.ndarray, left_end: int, right_start: int, ny: int):
-    """
-    Compute per-component and total transmission/reflection from densities
-    at final time step (last t index) relative to initial normalization.
-
-    Parameters
-    ----------
-    psi : np.ndarray
-        Shape (4*ny, nt, nE)
-    left_end : int
-        Left index up to which reflection is integrated (exclusive).
-    right_start : int
-        Right index from which transmission is integrated (inclusive).
-    ny : int
-        Grid size per component.
-
-    Returns
-    -------
-    T, R, Ttot, Rtot
-        T, R have shape (4, nE). Ttot, Rtot have shape (nE,).
-    """
-    _, nt, nE = psi.shape
-    T = np.zeros((4, nE))
-    R = np.zeros((4, nE))
-
-    def comp_block(b):  # last time slice
-        return psi[b * ny:(b + 1) * ny, nt - 1, :]
-
-    for b in range(4):
-        dens_final = np.abs(comp_block(b)) ** 2
-        dens_init = np.abs(psi[b * ny:(b + 1) * ny, 0, :]) ** 2
-        norm0 = dens_init.sum(axis=0) + 1e-30
-        T[b] = dens_final[right_start:, :].sum(axis=0) / norm0
-        R[b] = dens_final[:left_end, :].sum(axis=0) / norm0
-
-    return T, R, T.sum(axis=0), R.sum(axis=0)
+# Moved to st.py - use directly
 
 
 # =========================
@@ -362,10 +127,10 @@ def run_simulation(cfg: SimConfig) -> None:
     6) Compute T(E), R(E); export arrays and meta.
     """
     # --- Grid & time ---
-    dy = A(cfg.dy_A)
-    dt = fs(cfg.dt_fs)
-    ny = int(A(cfg.L_A) / dy)
-    nt = int(fs(cfg.T_fs) / dt)
+    dy = st.angstrom(cfg.dy_A)
+    dt = st.femtosecond(cfg.dt_fs)
+    ny = int(st.angstrom(cfg.L_A) / dy)
+    nt = int(st.femtosecond(cfg.T_fs) / dt)
 
     # Center and width of the packet in *grid indices*
     y0 = ny / 4.0
@@ -373,7 +138,7 @@ def run_simulation(cfg: SimConfig) -> None:
 
     # Energies (eV & au)
     E_eV = np.linspace(cfg.E_min_eV, cfg.E_max_eV, cfg.nE)
-    E_au = eV(E_eV)
+    E_au = st.eV(E_eV)
 
     # --- Materials (effective masses via γ1, γ2) ---
     # m* in the usual KL reduced form along y for hh/lh
@@ -385,7 +150,8 @@ def run_simulation(cfg: SimConfig) -> None:
     H_V = potential_matrix(ny, cfg.Vb_eV, mask_b)
 
     # --- Hamiltonian pieces ---
-    H_KL = kohn_luttinger_hamiltonian(ny, dy, cfg.gamma1, cfg.gamma2, cfg.gamma3, kz_expect=cfg.kz_expect)
+    # Using with_mixing=False to ensure no HH-LH mixing in the Kohn-Luttinger Hamiltonian
+    H_KL = kohn_luttinger_hamiltonian(ny, dy, cfg.gamma1, cfg.gamma2, cfg.gamma3, kz_expect=cfg.kz_expect, with_mixing=False)
     H_R = rashba_hamiltonian(ny, dy, cfg.beta_eff_eVA, mask_b)
 
     H = H_KL + H_R + H_V
@@ -404,7 +170,7 @@ def run_simulation(cfg: SimConfig) -> None:
     _, R, LU = st.build_crank_nicolson_system(H, dt)
 
     # --- Initial condition for all energies ---
-    psi0 = initial_wavepacket_bandmix(ny, y0, sigma, E_au, m_eff_hh, m_eff_lh)  # (4ny, nE)
+    psi0 = wavepackets.initial_wavepacket_bandmix(ny, y0, sigma, E_au, m_eff_hh, m_eff_lh)  # (4ny, nE)
 
     # --- Time evolution (full history) ---
     psi = st.evolve_crank_nicolson(LU, R, psi0, n_time_steps=nt, show_progress=True)

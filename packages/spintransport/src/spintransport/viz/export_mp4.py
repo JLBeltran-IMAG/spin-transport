@@ -31,6 +31,7 @@ from typing import Tuple
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.animation as animation
+import mplcyberpunk
 
 # from spintransport.io.simio import read_sim
 from spintransport.io.simio import read_sim
@@ -129,10 +130,7 @@ def main():
     ax.set_xlabel(r"$L\ (\AA)$", fontsize=12)
     ax.set_ylabel(r"$|\psi|^2$", fontsize=12)
 
-    title_e = f"E index {E}/{sim.nE-1}"
-    if sim.energies_eV is not None and 0 <= E < len(sim.energies_eV):
-        title_e += f"  (E ≈ {float(sim.energies_eV[E]):.3f} eV)"
-    ax.set_title(f"Time evolution — {title_e}")
+    ax.set_title("Temporal evolution of wavepacket per component")
     ax.grid(True)
     ax.legend(loc="best")
 
